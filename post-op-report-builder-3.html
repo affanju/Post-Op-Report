@@ -517,6 +517,14 @@ FLAG_CATS.forEach((cat,i)=>{
 });
 
 // ---- Generic entry-list helper ----
+// Photo fields are a gallery (0..many), matching the Observations gallery —
+// normalizeFieldPhotos() upgrades any older single-photo saved entry on load.
+function normalizeFieldPhotos(entry, key){
+  const value = entry[key];
+  if(Array.isArray(value)) return value.filter(p=>p && p.src).map(p=>({src:p.src, include:p.include!==false}));
+  if(value) return [{src:value, include: entry[key+'Include']!==false}];
+  return [];
+}
 function makeEntryList(containerId, fieldsDef, opts){
   opts = opts || {};
   function render(entries){
@@ -529,6 +537,7 @@ function makeEntryList(containerId, fieldsDef, opts){
     div.className = 'entry' + (opts.compact ? ' compact' : '');
     div.dataset.id = entry.id;
     let fieldsHtml = '';
+    const photoFields = [];
     fieldsDef.forEach(f=>{
       const val = esc(entry[f.key] || '');
       let inputHtml;
@@ -539,19 +548,12 @@ function makeEntryList(containerId, fieldsDef, opts){
       } else if(f.type==='datalist'){
         inputHtml = `<div class="combo-wrap"><input class="combo-input" data-list="${f.list}" data-key="${f.key}" value="${val}" autocomplete="off"><div class="combo-panel"></div></div>`;
       } else if(f.type==='photo'){
-        const hasPhoto = !!entry[f.key];
-        const include = entry[f.key+'Include'] !== false;
+        photoFields.push({key: f.key, photos: normalizeFieldPhotos(entry, f.key)});
         fieldsHtml += `<div class="field full">
           <label>${esc(f.label)} (optional)</label>
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <input type="file" accept="image/*" class="photo-input" data-photokey="${f.key}" style="display:none;">
-            <button type="button" class="photo-btn" data-photokey="${f.key}" style="padding:8px 12px;border:1px dashed #b7c0c7;border-radius:6px;background:#fff;color:var(--steel);font-size:.85rem;cursor:pointer;">+ Add photo</button>
-            <img class="photo-preview" data-photokey="${f.key}" src="${entry[f.key]||''}" style="display:${hasPhoto?'block':'none'};border-radius:6px;border:1px solid var(--line);object-fit:cover;">
-            <button type="button" class="photo-remove" data-photokey="${f.key}" style="display:${hasPhoto?'inline-block':'none'};background:none;border:none;color:var(--bad);cursor:pointer;font-size:.82rem;">✕ Remove photo</button>
-            <label class="photo-include-wrap" data-photokey="${f.key}" style="display:${hasPhoto?'flex':'none'};align-items:center;gap:4px;font-size:.78rem;color:var(--steel);">
-              <input type="checkbox" class="photo-include" data-photokey="${f.key}"${include?' checked':''}> Include in report
-            </label>
-          </div>
+          <div class="photo-gallery" data-photokey="${f.key}" style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:8px;"></div>
+          <input type="file" accept="image/*" class="photo-input" data-photokey="${f.key}" style="display:none;">
+          <button type="button" class="photo-btn" data-photokey="${f.key}" style="padding:8px 12px;border:1px dashed #b7c0c7;border-radius:6px;background:#fff;color:var(--steel);font-size:.85rem;cursor:pointer;">+ Add photo</button>
         </div>`;
         return;
       } else {
@@ -560,6 +562,10 @@ function makeEntryList(containerId, fieldsDef, opts){
       fieldsHtml += `<div class="field${f.full?' full':''}"><label>${esc(f.label)}</label>${inputHtml}</div>`;
     });
     div.innerHTML = `<div class="entry-top"><button class="rm" title="Remove">✕ Remove</button></div><div class="entry-fields">${fieldsHtml}</div>`;
+    photoFields.forEach(pf=>{
+      const gallery = div.querySelector(`.photo-gallery[data-photokey="${pf.key}"]`);
+      pf.photos.forEach(p=>gallery.appendChild(makePhotoThumb(p)));
+    });
     div.querySelector('.rm').addEventListener('click', ()=>{ div.remove(); autoSaveDraft(); });
     div.querySelectorAll('[data-key]').forEach(inp=>{
       inp.addEventListener('input', ()=>autoSaveDraft());
@@ -579,17 +585,18 @@ function makeEntryList(containerId, fieldsDef, opts){
       const o = {};
       fieldsDef.forEach(f=>{
         if(f.type==='photo'){
-          const img = div.querySelector(`.photo-preview[data-photokey="${f.key}"]`);
-          const chk = div.querySelector(`.photo-include[data-photokey="${f.key}"]`);
-          o[f.key] = img && img.src.startsWith('data:') ? img.src : '';
-          o[f.key+'Include'] = chk ? chk.checked : true;
+          const gallery = div.querySelector(`.photo-gallery[data-photokey="${f.key}"]`);
+          o[f.key] = gallery ? Array.from(gallery.querySelectorAll('.photo-item')).map(item=>({
+            src: item.querySelector('.photo-preview').src,
+            include: item.querySelector('.photo-include').checked,
+          })).filter(p=>p.src && p.src.startsWith('data:')) : [];
         } else {
           const el = div.querySelector(`[data-key="${f.key}"]`);
           o[f.key] = el ? el.value : '';
         }
       });
       return o;
-    }).filter(o=>Object.keys(o).some(k=>!k.endsWith('Include') && o[k]));
+    }).filter(o=>fieldsDef.some(f=> f.type==='photo' ? (o[f.key] && o[f.key].length) : !!o[f.key]));
   }
   return { render, add, collect };
 }
@@ -600,30 +607,17 @@ function initPhotoFields(root){
     const key = btn.dataset.photokey;
     const wrap = btn.parentElement;
     const input = wrap.querySelector(`.photo-input[data-photokey="${key}"]`);
-    const preview = wrap.querySelector(`.photo-preview[data-photokey="${key}"]`);
-    const removeBtn = wrap.querySelector(`.photo-remove[data-photokey="${key}"]`);
-    const includeWrap = wrap.querySelector(`.photo-include-wrap[data-photokey="${key}"]`);
+    const gallery = wrap.querySelector(`.photo-gallery[data-photokey="${key}"]`);
     btn.addEventListener('click', ()=>input.click());
     input.addEventListener('change', ()=>{
       const file = input.files[0];
       if(!file) return;
       compressImage(file, 700, 0.6, dataUrl=>{
-        preview.src = dataUrl;
-        preview.style.display = 'block';
-        removeBtn.style.display = 'inline-block';
-        includeWrap.style.display = 'flex';
+        gallery.appendChild(makePhotoThumb({src:dataUrl, include:true}));
+        input.value = '';
         autoSaveDraft();
       });
     });
-    removeBtn.addEventListener('click', ()=>{
-      preview.src = '';
-      preview.style.display = 'none';
-      removeBtn.style.display = 'none';
-      includeWrap.style.display = 'none';
-      input.value = '';
-      autoSaveDraft();
-    });
-    wrap.querySelector(`.photo-include[data-photokey="${key}"]`).addEventListener('change', autoSaveDraft);
   });
 }
 
@@ -633,6 +627,28 @@ const obsFields = [
   {key:'status', label:'Status', type:'select-status'},
 ];
 // Observations use a status <select> not unit — special-case build
+// Photos are a gallery (0..many) rather than the single-photo field the
+// generic entry list uses elsewhere — older saved drafts have a single
+// `photo`/`photoInclude` pair, which normalizeObsPhotos() upgrades on load.
+function normalizeObsPhotos(entry){
+  if(Array.isArray(entry.photos)) return entry.photos.filter(p=>p && p.src).map(p=>({src:p.src, include:p.include!==false}));
+  if(entry.photo) return [{src:entry.photo, include:entry.photoInclude!==false}];
+  return [];
+}
+function makePhotoThumb(photo){
+  const div = document.createElement('div');
+  div.className = 'photo-item';
+  div.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:4px;';
+  div.innerHTML = `
+    <img class="photo-preview" src="${photo.src}" style="border-radius:6px;border:1px solid var(--line);object-fit:cover;">
+    <label style="display:flex;align-items:center;gap:4px;font-size:.72rem;color:var(--steel);white-space:nowrap;">
+      <input type="checkbox" class="photo-include"${photo.include!==false?' checked':''}> Include
+    </label>
+    <button type="button" class="photo-remove" style="background:none;border:none;color:var(--bad);cursor:pointer;font-size:.78rem;">✕ Remove</button>`;
+  div.querySelector('.photo-remove').addEventListener('click', ()=>{ div.remove(); autoSaveDraft(); });
+  div.querySelector('.photo-include').addEventListener('change', autoSaveDraft);
+  return div;
+}
 const obsList = {
   render(entries){
     const c = document.getElementById('obsList'); c.innerHTML='';
@@ -643,16 +659,22 @@ const obsList = {
     autoSaveDraft();
   },
   collect(){
-    return Array.from(document.getElementById('obsList').querySelectorAll('.entry')).map(div=>({
-      area: div.querySelector('[data-key="area"]').value,
-      note: div.querySelector('[data-key="note"]').value,
-      status: div.querySelector('[data-key="status"]').value,
-      photo: div.querySelector('.photo-preview').src.startsWith('data:') ? div.querySelector('.photo-preview').src : '',
-      photoInclude: div.querySelector('.photo-include').checked,
-    })).filter(o=>o.area || o.note || o.photo);
+    return Array.from(document.getElementById('obsList').querySelectorAll('.entry')).map(div=>{
+      const photos = Array.from(div.querySelectorAll('.photo-item')).map(item=>({
+        src: item.querySelector('.photo-preview').src,
+        include: item.querySelector('.photo-include').checked,
+      })).filter(p=>p.src && p.src.startsWith('data:'));
+      return {
+        area: div.querySelector('[data-key="area"]').value,
+        note: div.querySelector('[data-key="note"]').value,
+        status: div.querySelector('[data-key="status"]').value,
+        photos,
+      };
+    }).filter(o=>o.area || o.note || o.photos.length);
   }
 };
 function build(entry){
+  const photos = normalizeObsPhotos(entry);
   const div = document.createElement('div');
   div.className = 'entry';
   div.innerHTML = `<div class="entry-top"><button class="rm">✕ Remove</button></div>
@@ -667,18 +689,14 @@ function build(entry){
       </div>
       <div class="field"><label>Status</label><div class="combo-wrap"><input class="combo-input" data-list="dl_statuses" data-key="status" value="${esc(entry.status||'OK')}" autocomplete="off"><div class="combo-panel"></div></div></div>
       <div class="field full">
-        <label>Photo (optional)</label>
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-          <input type="file" accept="image/*" class="photo-input" style="display:none;">
-          <button type="button" class="photo-btn" style="padding:8px 12px;border:1px dashed #b7c0c7;border-radius:6px;background:#fff;color:var(--steel);font-size:.85rem;cursor:pointer;">+ Add photo</button>
-          <img class="photo-preview" src="${entry.photo||''}" style="display:${entry.photo?'block':'none'};border-radius:6px;border:1px solid var(--line);object-fit:cover;">
-          <button type="button" class="photo-remove" style="display:${entry.photo?'inline-block':'none'};background:none;border:none;color:var(--bad);cursor:pointer;font-size:.82rem;">✕ Remove photo</button>
-          <label class="photo-include-wrap" style="display:${entry.photo?'flex':'none'};align-items:center;gap:4px;font-size:.78rem;color:var(--steel);">
-            <input type="checkbox" class="photo-include"${entry.photoInclude!==false?' checked':''}> Include in report
-          </label>
-        </div>
+        <label>Photos (optional)</label>
+        <div class="photo-gallery" style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:8px;"></div>
+        <input type="file" accept="image/*" class="photo-input" style="display:none;">
+        <button type="button" class="photo-btn" style="padding:8px 12px;border:1px dashed #b7c0c7;border-radius:6px;background:#fff;color:var(--steel);font-size:.85rem;cursor:pointer;">+ Add photo</button>
       </div>
     </div>`;
+  const gallery = div.querySelector('.photo-gallery');
+  photos.forEach(p=>gallery.appendChild(makePhotoThumb(p)));
   div.querySelector('.rm').addEventListener('click', ()=>{ div.remove(); autoSaveDraft(); });
   div.querySelector('.save-finding').addEventListener('click', ()=>{
     const noteInput = div.querySelector('[data-key="note"]');
@@ -692,30 +710,16 @@ function build(entry){
   });
   const photoBtn = div.querySelector('.photo-btn');
   const photoInput = div.querySelector('.photo-input');
-  const photoPreview = div.querySelector('.photo-preview');
-  const photoRemove = div.querySelector('.photo-remove');
-  const photoIncludeWrap = div.querySelector('.photo-include-wrap');
   photoBtn.addEventListener('click', ()=>photoInput.click());
   photoInput.addEventListener('change', ()=>{
     const file = photoInput.files[0];
     if(!file) return;
     compressImage(file, 700, 0.6, dataUrl=>{
-      photoPreview.src = dataUrl;
-      photoPreview.style.display = 'block';
-      photoRemove.style.display = 'inline-block';
-      photoIncludeWrap.style.display = 'flex';
+      gallery.appendChild(makePhotoThumb({src:dataUrl, include:true}));
+      photoInput.value = '';
       autoSaveDraft();
     });
   });
-  photoRemove.addEventListener('click', ()=>{
-    photoPreview.src = '';
-    photoPreview.style.display = 'none';
-    photoRemove.style.display = 'none';
-    photoIncludeWrap.style.display = 'none';
-    photoInput.value = '';
-    autoSaveDraft();
-  });
-  div.querySelector('.photo-include').addEventListener('change', autoSaveDraft);
   div.querySelectorAll('[data-key]').forEach(inp=>{
     inp.addEventListener('input', autoSaveDraft);
     inp.addEventListener('change', autoSaveDraft);
@@ -847,7 +851,11 @@ function tbl(headers, rows, widths, nowrapCols, rawCols){
 // email clients over — this is immune to the Gmail paste-narrowing problem entirely.
 function photoCell(r){
   const px = PHOTO_SIZES[photoSize].report;
-  return (r.photo && r.photoInclude) ? `<img src="${r.photo}" style="max-width:${px}px;max-height:${px}px;border-radius:4px;display:block;">` : '';
+  return (r.photo||[]).filter(p=>p.include).map(p=>`<img src="${p.src}" style="max-width:${px}px;max-height:${px}px;border-radius:4px;display:block;margin-bottom:4px;">`).join('');
+}
+function photoCountSuffix(r){
+  const n = (r.photo||[]).filter(p=>p.include).length;
+  return n ? ` (${n} photo${n>1?'s':''} attached)` : '';
 }
 function buildReport(){
   const score = document.getElementById('f_score').value || '';
@@ -873,54 +881,60 @@ function buildReport(){
   if(included('obs')){
     const rows = obsList.collect();
     html += `<h2 style="font-size:16px;font-weight:bold;margin:18px 0 6px;">${esc(TITLES.obs)}</h2>`;
-    const hasPhotos = rows.some(r=>r.photo && r.photoInclude);
+    const obsPhotoCell = r => {
+      const px = PHOTO_SIZES[photoSize].report;
+      return (r.photos||[]).filter(p=>p.include).map(p=>`<img src="${p.src}" style="max-width:${px}px;max-height:${px}px;border-radius:4px;display:block;margin-bottom:4px;">`).join('');
+    };
+    const hasPhotos = rows.some(r=>(r.photos||[]).some(p=>p.include));
     if(hasPhotos){
-      const imgCell = r => photoCell(r);
-      html += tbl(['Area','Observation','Status','Photo'], rows.map(r=>[r.area,r.note,r.status,imgCell(r)]), ['18%','40%','16%','26%'], [], [3]);
+      html += tbl(['Area','Observation','Status','Photo'], rows.map(r=>[r.area,r.note,r.status,obsPhotoCell(r)]), ['18%','40%','16%','26%'], [], [3]);
     } else {
       html += tbl(['Area','Observation','Status'], rows.map(r=>[r.area,r.note,r.status]), ['22%','56%','22%']);
     }
     t.push(TITLES.obs.toUpperCase(),'-'.repeat(40));
-    rows.forEach(r=>t.push(`${r.area||'[Area]'}: ${r.note||'—'} [${r.status}]${(r.photo && r.photoInclude)?' (photo attached)':''}`));
+    rows.forEach(r=>{
+      const n = (r.photos||[]).filter(p=>p.include).length;
+      t.push(`${r.area||'[Area]'}: ${r.note||'—'} [${r.status}]${n?` (${n} photo${n>1?'s':''} attached)`:''}`);
+    });
     t.push('');
   }
 
   if(included('carry')){
     const rows = carryList.collect();
     html += `<h2 style="font-size:16px;font-weight:bold;margin:18px 0 6px;">${esc(TITLES.carry)}</h2>`;
-    if(rows.some(r=>r.photo && r.photoInclude)){
+    if(rows.some(r=>(r.photo||[]).some(p=>p.include))){
       html += tbl(['Qty','Unit','Product Description','Production Date','BB Date','Photo'], rows.map(r=>[r.qty,r.unit,r.product,r.prodDate,r.bbDate,photoCell(r)]), ['7%','10%','36%','15%','15%'], [], [5]);
     } else {
       html += tbl(['Qty','Unit','Product Description','Production Date','BB Date'], rows.map(r=>[r.qty,r.unit,r.product,r.prodDate,r.bbDate]), ['8%','12%','44%','18%','18%']);
     }
     t.push(TITLES.carry.toUpperCase(),'-'.repeat(40));
-    rows.forEach(r=>t.push(`Qty ${r.qty}${r.unit?' '+r.unit:''} — ${r.product||'[Product]'} | Prod: ${r.prodDate||'—'} | BB: ${r.bbDate||'—'}${(r.photo && r.photoInclude)?' (photo attached)':''}`));
+    rows.forEach(r=>t.push(`Qty ${r.qty}${r.unit?' '+r.unit:''} — ${r.product||'[Product]'} | Prod: ${r.prodDate||'—'} | BB: ${r.bbDate||'—'}${photoCountSuffix(r)}`));
     t.push('');
   }
 
   if(included('fifo')){
     const rows = fifoList.collect();
     html += `<h2 style="font-size:16px;font-weight:bold;margin:18px 0 6px;">${esc(TITLES.fifo)}</h2>`;
-    if(rows.some(r=>r.photo && r.photoInclude)){
+    if(rows.some(r=>(r.photo||[]).some(p=>p.include))){
       html += tbl(['Qty','Unit','Product Detail','Pallet #','BB/Use-By','Location','Action','Photo'], rows.map(r=>[r.qty,r.unit,r.product,r.pallet,r.bbDate,r.location,r.action,photoCell(r)]), ['6%','8%','20%','8%','11%','13%','15%'], [], [7]);
     } else {
       html += tbl(['Qty','Unit','Product Detail','Pallet #','BB/Use-By','Location','Action'], rows.map(r=>[r.qty,r.unit,r.product,r.pallet,r.bbDate,r.location,r.action]), ['7%','9%','27%','10%','13%','16%','18%']);
     }
     t.push(TITLES.fifo.toUpperCase(),'-'.repeat(40));
-    rows.forEach(r=>t.push(`Qty ${r.qty}${r.unit?' '+r.unit:''} — ${r.product||'[Product]'} | Pallet ${r.pallet||'—'} | ${r.bbDate||'—'} | ${r.location||'—'} | ${r.action||'—'}${(r.photo && r.photoInclude)?' (photo attached)':''}`));
+    rows.forEach(r=>t.push(`Qty ${r.qty}${r.unit?' '+r.unit:''} — ${r.product||'[Product]'} | Pallet ${r.pallet||'—'} | ${r.bbDate||'—'} | ${r.location||'—'} | ${r.action||'—'}${photoCountSuffix(r)}`));
     t.push('');
   }
 
   if(included('qahold')){
     const rows = qaholdList.collect();
     html += `<h2 style="font-size:16px;font-weight:bold;margin:18px 0 6px;">${esc(TITLES.qahold)}</h2>`;
-    if(rows.some(r=>r.photo && r.photoInclude)){
+    if(rows.some(r=>(r.photo||[]).some(p=>p.include))){
       html += tbl(['Qty','Unit','Product Detail','Supplier','Pallet #','BB/Use-By','Action','Photo'], rows.map(r=>[r.qty,r.unit,r.product,r.supplier,r.pallet,r.bbDate,r.action,photoCell(r)]), ['6%','7%','19%','11%','9%','11%','17%'], [], [7]);
     } else {
       html += tbl(['Qty','Unit','Product Detail','Supplier','Pallet #','BB/Use-By','Action'], rows.map(r=>[r.qty,r.unit,r.product,r.supplier,r.pallet,r.bbDate,r.action]), ['7%','8%','25%','14%','11%','14%','21%']);
     }
     t.push(TITLES.qahold.toUpperCase(),'-'.repeat(40));
-    if(rows.length) rows.forEach(r=>t.push(`${r.qty||'—'}${r.unit?' '+r.unit:''} — ${r.product||'[Product]'} | Supplier: ${r.supplier||'—'} | Pallet ${r.pallet||'—'} | ${r.bbDate||'—'} | Action: ${r.action||'—'}${(r.photo && r.photoInclude)?' (photo attached)':''}`));
+    if(rows.length) rows.forEach(r=>t.push(`${r.qty||'—'}${r.unit?' '+r.unit:''} — ${r.product||'[Product]'} | Supplier: ${r.supplier||'—'} | Pallet ${r.pallet||'—'} | ${r.bbDate||'—'} | Action: ${r.action||'—'}${photoCountSuffix(r)}`));
     else t.push('None');
     t.push('');
   }
@@ -928,27 +942,27 @@ function buildReport(){
   if(included('onqahold')){
     const rows = onQaHoldList.collect();
     html += `<h2 style="font-size:16px;font-weight:bold;margin:18px 0 6px;">${esc(TITLES.onqahold)}</h2>`;
-    if(rows.some(r=>r.photo && r.photoInclude)){
+    if(rows.some(r=>(r.photo||[]).some(p=>p.include))){
       html += tbl(['Qty','Unit','Description','Supplier','Pallet #','BB/Use-By','Location','Action','Photo'], rows.map(r=>[r.qty,r.unit,r.description,r.supplier,r.pallet,r.bbDate,r.location,r.action,photoCell(r)]), ['5%','6%','17%','9%','8%','9%','10%','14%'], [], [8]);
     } else {
       html += tbl(['Qty','Unit','Description','Supplier','Pallet #','BB/Use-By','Location','Action'], rows.map(r=>[r.qty,r.unit,r.description,r.supplier,r.pallet,r.bbDate,r.location,r.action]), ['6%','7%','22%','12%','10%','12%','13%','18%']);
     }
     t.push(TITLES.onqahold.toUpperCase(),'-'.repeat(40));
-    if(rows.length) rows.forEach(r=>t.push(`${r.qty||'—'}${r.unit?' '+r.unit:''} — ${r.description||'[Description]'} | Supplier: ${r.supplier||'—'} | Pallet ${r.pallet||'—'} | ${r.bbDate||'—'} | ${r.location||'—'} | Action: ${r.action||'—'}${(r.photo && r.photoInclude)?' (photo attached)':''}`));
+    if(rows.length) rows.forEach(r=>t.push(`${r.qty||'—'}${r.unit?' '+r.unit:''} — ${r.description||'[Description]'} | Supplier: ${r.supplier||'—'} | Pallet ${r.pallet||'—'} | ${r.bbDate||'—'} | ${r.location||'—'} | Action: ${r.action||'—'}${photoCountSuffix(r)}`));
     else t.push('None');
     t.push('');
   }
 
   if(included('probe')){
-    const rows = probeList.collect().filter(r => r.reading || r.comment || r.action || r.photo);
+    const rows = probeList.collect().filter(r => r.reading || r.comment || r.action || (r.photo && r.photo.length));
     html += `<h2 style="font-size:16px;font-weight:bold;margin:18px 0 6px;">${esc(TITLES.probe)}</h2>`;
-    if(rows.some(r=>r.photo && r.photoInclude)){
+    if(rows.some(r=>(r.photo||[]).some(p=>p.include))){
       html += tbl(['Probe ID','Reading','Comments','Action','Photo'], rows.length ? rows.map(r=>[r.id,r.reading,r.comment,r.action,photoCell(r)]) : [['None','','','','']], ['12%','11%','32%','24%'], [], [4]);
     } else {
       html += tbl(['Probe ID','Reading','Comments','Action'], rows.length ? rows.map(r=>[r.id,r.reading,r.comment,r.action]) : [['None','','','']], ['16%','14%','40%','30%']);
     }
     t.push(TITLES.probe.toUpperCase(),'-'.repeat(40));
-    if(rows.length) rows.forEach(r=>t.push(`${r.id||'—'}: ${r.reading||'—'} ${r.comment?'| '+r.comment:''}${r.action?' | Action: '+r.action:''}${(r.photo && r.photoInclude)?' (photo attached)':''}`));
+    if(rows.length) rows.forEach(r=>t.push(`${r.id||'—'}: ${r.reading||'—'} ${r.comment?'| '+r.comment:''}${r.action?' | Action: '+r.action:''}${photoCountSuffix(r)}`));
     else t.push('None');
     t.push('');
   }
@@ -956,13 +970,13 @@ function buildReport(){
   if(included('oxybaby')){
     const rows = oxybabyList.collect();
     html += `<h2 style="font-size:16px;font-weight:bold;margin:18px 0 6px;">${esc(TITLES.oxybaby)}</h2>`;
-    if(rows.some(r=>r.photo && r.photoInclude)){
+    if(rows.some(r=>(r.photo||[]).some(p=>p.include))){
       html += tbl(['Unit ID','Reading','Comments','Action','Photo'], rows.map(r=>[r.unitId,r.reading,r.comment,r.action,photoCell(r)]), ['12%','11%','32%','24%'], [], [4]);
     } else {
       html += tbl(['Unit ID','Reading','Comments','Action'], rows.map(r=>[r.unitId,r.reading,r.comment,r.action]), ['16%','14%','40%','30%']);
     }
     t.push(TITLES.oxybaby.toUpperCase(),'-'.repeat(40));
-    if(rows.length) rows.forEach(r=>t.push(`${r.unitId||'—'}: ${r.reading||'—'} ${r.comment?'| '+r.comment:''}${r.action?' | Action: '+r.action:''}${(r.photo && r.photoInclude)?' (photo attached)':''}`));
+    if(rows.length) rows.forEach(r=>t.push(`${r.unitId||'—'}: ${r.reading||'—'} ${r.comment?'| '+r.comment:''}${r.action?' | Action: '+r.action:''}${photoCountSuffix(r)}`));
     else t.push('None');
     t.push('');
   }
@@ -970,13 +984,13 @@ function buildReport(){
   if(included('callouts')){
     const rows = calloutList.collect();
     html += `<h2 style="font-size:16px;font-weight:bold;margin:18px 0 6px;">${esc(TITLES.callouts)}</h2>`;
-    if(rows.some(r=>r.photo && r.photoInclude)){
+    if(rows.some(r=>(r.photo||[]).some(p=>p.include))){
       html += tbl(['Item / Equipment','Issue','Action Required','Photo'], rows.length ? rows.map(r=>[r.item,r.issue,r.action,photoCell(r)]) : [['None','','','']], ['17%','32%','28%'], [], [3]);
     } else {
       html += tbl(['Item / Equipment','Issue','Action Required'], rows.length ? rows.map(r=>[r.item,r.issue,r.action]) : [['None','','']], ['22%','42%','36%']);
     }
     t.push(TITLES.callouts.toUpperCase(),'-'.repeat(40));
-    if(rows.length) rows.forEach(r=>t.push(`${r.item||'[Item]'} — ${r.issue||'[Issue]'} — Action: ${r.action||'—'}${(r.photo && r.photoInclude)?' (photo attached)':''}`));
+    if(rows.length) rows.forEach(r=>t.push(`${r.item||'[Item]'} — ${r.issue||'[Issue]'} — Action: ${r.action||'—'}${photoCountSuffix(r)}`));
     else t.push('None');
   }
 

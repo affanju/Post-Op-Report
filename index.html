@@ -784,7 +784,7 @@ const calloutList = makeEntryList('calloutList', [
 function addCallout(){ calloutList.add(); }
 
 const ohsList = makeEntryList('ohsList', [
-  {key:'location', label:'Location / Area', type:'datalist', list:'dl_areas'},
+  {key:'location', label:'Location / Area', type:'datalist', list:'dl_areas', full:true},
   {key:'hazard', label:'Hazard / Issue', type:'datalist', list:'dl_ohshazards', full:true},
   {key:'risk', label:'Risk Level', type:'datalist', list:'dl_risk'},
   {key:'action', label:'Action Required', type:'datalist', list:'dl_ohsactions', full:true},
@@ -825,12 +825,12 @@ function localToday(){
       // fall back to a fresh, empty form if the saved draft is somehow corrupt
       LISTS.areas.forEach(a=>addObs({area:a}));
       PROBES.forEach(id=>addProbe({id}));
-      addCarry(); addFifo(); addQahold(); addOnQaHold(); addOxybaby(); addCallout();
+      addCarry(); addFifo(); addQahold(); addOnQaHold(); addOxybaby(); addCallout(); addOhs();
     }
   } else {
     LISTS.areas.forEach(a=>addObs({area:a}));
     PROBES.forEach(id=>addProbe({id}));
-    addCarry(); addFifo(); addQahold(); addOnQaHold(); addOxybaby(); addCallout();
+    addCarry(); addFifo(); addQahold(); addOnQaHold(); addOxybaby(); addCallout(); addOhs();
   }
 })();
 

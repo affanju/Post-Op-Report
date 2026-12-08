@@ -314,6 +314,69 @@ function compressImage(file, maxDim, quality, callback){
 }
 function uid(){ return 'e'+Math.random().toString(36).slice(2,9); }
 
+// ---- Multi-photo widget (shared by every section) ----
+function entryPhotos(entry){
+  if(Array.isArray(entry.photos)) return entry.photos;
+  return entry.photo ? [{src:entry.photo, inc: entry.photoInclude!==false}] : [];
+}
+function thumbHtml(ph){
+  return `<div class="pthumb" style="display:flex;flex-direction:column;align-items:flex-start;gap:3px;">
+    <img class="photo-preview" src="${ph.src}" style="border-radius:6px;border:1px solid var(--line);object-fit:cover;">
+    <label style="display:flex;align-items:center;gap:4px;font-size:.78rem;color:var(--steel);"><input type="checkbox" class="photo-include"${ph.inc!==false?' checked':''}> Include</label>
+    <button type="button" class="photo-remove" style="background:none;border:none;color:var(--bad);cursor:pointer;font-size:.82rem;padding:0;">✕ Remove</button>
+  </div>`;
+}
+function photoWidgetHtml(entry, label){
+  const thumbs = entryPhotos(entry).map(thumbHtml).join('');
+  return `<div class="field full photo-wrap">
+    <label>${label||'Photos'} (optional — add as many as you need)</label>
+    <div class="photo-thumbs" style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:8px;">${thumbs}</div>
+    <input type="file" accept="image/*" multiple class="photo-input" style="display:none;">
+    <button type="button" class="photo-btn" style="padding:8px 12px;border:1px dashed #b7c0c7;border-radius:6px;background:#fff;color:var(--steel);font-size:.85rem;cursor:pointer;">+ Add photos</button>
+  </div>`;
+}
+function collectPhotos(div){
+  return Array.from(div.querySelectorAll('.pthumb')).map(t=>({
+    src: t.querySelector('.photo-preview').src,
+    inc: t.querySelector('.photo-include').checked,
+  })).filter(x=>x.src.startsWith('data:'));
+}
+function photoFields(div){
+  const photos = collectPhotos(div);
+  return { photos, photo: photos.length ? photos[0].src : '', photoInclude: photos.some(x=>x.inc) };
+}
+function hasPh(r){ return !!(r.photos ? r.photos.some(x=>x.inc) : hasPh(r)); }
+function initPhotoFields(root){
+  root.querySelectorAll('.photo-wrap').forEach(wrap=>{
+    if(wrap.dataset.photoInit) return;
+    wrap.dataset.photoInit = '1';
+    const input = wrap.querySelector('.photo-input');
+    const thumbs = wrap.querySelector('.photo-thumbs');
+    wrap.querySelector('.photo-btn').addEventListener('click', ()=>input.click());
+    input.addEventListener('change', ()=>{
+      const files = Array.from(input.files || []);
+      input.value = '';
+      let chain = Promise.resolve();
+      files.forEach(file=>{
+        chain = chain.then(()=>new Promise(res=>{
+          compressImage(file, 700, 0.6, dataUrl=>{
+            thumbs.insertAdjacentHTML('beforeend', thumbHtml({src:dataUrl, inc:true}));
+            autoSaveDraft();
+            res();
+          });
+        }));
+      });
+    });
+    wrap.addEventListener('click', e=>{
+      const rm = e.target.closest('.photo-remove');
+      if(rm){ rm.closest('.pthumb').remove(); autoSaveDraft(); }
+    });
+    wrap.addEventListener('change', e=>{
+      if(e.target.classList.contains('photo-include')) autoSaveDraft();
+    });
+  });
+}
+
 // ---- Editable lists (units/products/locations/areas/actions) ----
 const DEFAULT_LISTS = {
   units: ['Bags','Boxes','Bins','Pallets','Crates','Cartons'],
@@ -533,20 +596,7 @@ function makeEntryList(containerId, fieldsDef, opts){
       } else if(f.type==='datalist'){
         inputHtml = `<div class="combo-wrap"><input class="combo-input" data-list="${f.list}" data-key="${f.key}" value="${val}" autocomplete="off"><div class="combo-panel"></div></div>`;
       } else if(f.type==='photo'){
-        const hasPhoto = !!entry[f.key];
-        const include = entry[f.key+'Include'] !== false;
-        fieldsHtml += `<div class="field full">
-          <label>${esc(f.label)} (optional)</label>
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <input type="file" accept="image/*" class="photo-input" data-photokey="${f.key}" style="display:none;">
-            <button type="button" class="photo-btn" data-photokey="${f.key}" style="padding:8px 12px;border:1px dashed #b7c0c7;border-radius:6px;background:#fff;color:var(--steel);font-size:.85rem;cursor:pointer;">+ Add photo</button>
-            <img class="photo-preview" data-photokey="${f.key}" src="${entry[f.key]||''}" style="display:${hasPhoto?'block':'none'};border-radius:6px;border:1px solid var(--line);object-fit:cover;">
-            <button type="button" class="photo-remove" data-photokey="${f.key}" style="display:${hasPhoto?'inline-block':'none'};background:none;border:none;color:var(--bad);cursor:pointer;font-size:.82rem;">✕ Remove photo</button>
-            <label class="photo-include-wrap" data-photokey="${f.key}" style="display:${hasPhoto?'flex':'none'};align-items:center;gap:4px;font-size:.78rem;color:var(--steel);">
-              <input type="checkbox" class="photo-include" data-photokey="${f.key}"${include?' checked':''}> Include in report
-            </label>
-          </div>
-        </div>`;
+        fieldsHtml += photoWidgetHtml(entry, f.label);
         return;
       } else {
         inputHtml = `<input data-key="${f.key}" value="${val}">`;
@@ -573,54 +623,17 @@ function makeEntryList(containerId, fieldsDef, opts){
       const o = {};
       fieldsDef.forEach(f=>{
         if(f.type==='photo'){
-          const img = div.querySelector(`.photo-preview[data-photokey="${f.key}"]`);
-          const chk = div.querySelector(`.photo-include[data-photokey="${f.key}"]`);
-          o[f.key] = img && img.src.startsWith('data:') ? img.src : '';
-          o[f.key+'Include'] = chk ? chk.checked : true;
+          Object.assign(o, photoFields(div));
         } else {
           const el = div.querySelector(`[data-key="${f.key}"]`);
           o[f.key] = el ? el.value : '';
         }
       });
       return o;
-    }).filter(o=>Object.keys(o).some(k=>!k.endsWith('Include') && o[k]));
+    }).filter(o=>Object.keys(o).some(k=>k!=='photos' && !k.endsWith('Include') && o[k]));
   }
   return { render, add, collect };
 }
-function initPhotoFields(root){
-  root.querySelectorAll('.photo-btn').forEach(btn=>{
-    if(btn.dataset.photoInit) return;
-    btn.dataset.photoInit = '1';
-    const key = btn.dataset.photokey;
-    const wrap = btn.parentElement;
-    const input = wrap.querySelector(`.photo-input[data-photokey="${key}"]`);
-    const preview = wrap.querySelector(`.photo-preview[data-photokey="${key}"]`);
-    const removeBtn = wrap.querySelector(`.photo-remove[data-photokey="${key}"]`);
-    const includeWrap = wrap.querySelector(`.photo-include-wrap[data-photokey="${key}"]`);
-    btn.addEventListener('click', ()=>input.click());
-    input.addEventListener('change', ()=>{
-      const file = input.files[0];
-      if(!file) return;
-      compressImage(file, 700, 0.6, dataUrl=>{
-        preview.src = dataUrl;
-        preview.style.display = 'block';
-        removeBtn.style.display = 'inline-block';
-        includeWrap.style.display = 'flex';
-        autoSaveDraft();
-      });
-    });
-    removeBtn.addEventListener('click', ()=>{
-      preview.src = '';
-      preview.style.display = 'none';
-      removeBtn.style.display = 'none';
-      includeWrap.style.display = 'none';
-      input.value = '';
-      autoSaveDraft();
-    });
-    wrap.querySelector(`.photo-include[data-photokey="${key}"]`).addEventListener('change', autoSaveDraft);
-  });
-}
-
 const obsFields = [
   {key:'area', label:'Area', type:'datalist', list:'dl_areas', full:true},
   {key:'note', label:'Observation', type:'text', full:true},
@@ -641,8 +654,7 @@ const obsList = {
       area: div.querySelector('[data-key="area"]').value,
       note: div.querySelector('[data-key="note"]').value,
       status: div.querySelector('[data-key="status"]').value,
-      photo: div.querySelector('.photo-preview').src.startsWith('data:') ? div.querySelector('.photo-preview').src : '',
-      photoInclude: div.querySelector('.photo-include').checked,
+      ...photoFields(div),
     })).filter(o=>o.area || o.note || o.photo);
   }
 };
@@ -660,18 +672,7 @@ function build(entry){
         </div>
       </div>
       <div class="field"><label>Status</label><div class="combo-wrap"><input class="combo-input" data-list="dl_statuses" data-key="status" value="${esc(entry.status||'OK')}" autocomplete="off"><div class="combo-panel"></div></div></div>
-      <div class="field full">
-        <label>Photo (optional)</label>
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-          <input type="file" accept="image/*" class="photo-input" style="display:none;">
-          <button type="button" class="photo-btn" style="padding:8px 12px;border:1px dashed #b7c0c7;border-radius:6px;background:#fff;color:var(--steel);font-size:.85rem;cursor:pointer;">+ Add photo</button>
-          <img class="photo-preview" src="${entry.photo||''}" style="display:${entry.photo?'block':'none'};border-radius:6px;border:1px solid var(--line);object-fit:cover;">
-          <button type="button" class="photo-remove" style="display:${entry.photo?'inline-block':'none'};background:none;border:none;color:var(--bad);cursor:pointer;font-size:.82rem;">✕ Remove photo</button>
-          <label class="photo-include-wrap" style="display:${entry.photo?'flex':'none'};align-items:center;gap:4px;font-size:.78rem;color:var(--steel);">
-            <input type="checkbox" class="photo-include"${entry.photoInclude!==false?' checked':''}> Include in report
-          </label>
-        </div>
-      </div>
+      ${photoWidgetHtml(entry,'Photos')}
     </div>`;
   div.querySelector('.rm').addEventListener('click', ()=>{ div.remove(); autoSaveDraft(); });
   div.querySelector('.save-finding').addEventListener('click', ()=>{
@@ -684,32 +685,7 @@ function build(entry){
     document.getElementById('listObservations').value = LISTS.observations.join('\n');
     setStatus('Saved "' + val + '" to your findings list', true);
   });
-  const photoBtn = div.querySelector('.photo-btn');
-  const photoInput = div.querySelector('.photo-input');
-  const photoPreview = div.querySelector('.photo-preview');
-  const photoRemove = div.querySelector('.photo-remove');
-  const photoIncludeWrap = div.querySelector('.photo-include-wrap');
-  photoBtn.addEventListener('click', ()=>photoInput.click());
-  photoInput.addEventListener('change', ()=>{
-    const file = photoInput.files[0];
-    if(!file) return;
-    compressImage(file, 700, 0.6, dataUrl=>{
-      photoPreview.src = dataUrl;
-      photoPreview.style.display = 'block';
-      photoRemove.style.display = 'inline-block';
-      photoIncludeWrap.style.display = 'flex';
-      autoSaveDraft();
-    });
-  });
-  photoRemove.addEventListener('click', ()=>{
-    photoPreview.src = '';
-    photoPreview.style.display = 'none';
-    photoRemove.style.display = 'none';
-    photoIncludeWrap.style.display = 'none';
-    photoInput.value = '';
-    autoSaveDraft();
-  });
-  div.querySelector('.photo-include').addEventListener('change', autoSaveDraft);
+  initPhotoFields(div);
   div.querySelectorAll('[data-key]').forEach(inp=>{
     inp.addEventListener('input', autoSaveDraft);
     inp.addEventListener('change', autoSaveDraft);
@@ -857,7 +833,8 @@ function tbl(headers, rows, widths, nowrapCols, rawCols){
 // email clients over — this is immune to the Gmail paste-narrowing problem entirely.
 function photoCell(r){
   const px = PHOTO_SIZES[photoSize].report;
-  return (r.photo && r.photoInclude) ? `<img src="${r.photo}" style="max-width:${px}px;max-height:${px}px;border-radius:4px;display:block;">` : '';
+  const list = r.photos ? r.photos.filter(x=>x.inc) : ((r.photo && r.photoInclude) ? [{src:r.photo}] : []);
+  return list.map(x=>`<img src="${x.src}" style="max-width:${px}px;max-height:${px}px;border-radius:4px;display:block;margin-bottom:4px;">`).join('');
 }
 function buildReport(){
   const score = document.getElementById('f_score').value || '';
@@ -881,15 +858,15 @@ function buildReport(){
   }
 
   if(included('ohs')){
-    const rows = ohsList.collect().filter(r=>r.location||r.hazard||r.risk||r.action||(r.photo&&r.photoInclude));
+    const rows = ohsList.collect().filter(r=>r.location||r.hazard||r.risk||r.action||hasPh(r));
     html += `<h2 style="font-size:16px;font-weight:bold;margin:18px 0 6px;color:#b00020;">OH&amp;S Issues</h2>`;
-    if(rows.some(r=>r.photo && r.photoInclude)){
+    if(rows.some(r=>hasPh(r))){
       html += tbl(['Location','Hazard / Issue','Risk','Action Required','Photo'], rows.map(r=>[r.location,r.hazard,r.risk,r.action,photoCell(r)]), ['16%','30%','12%','20%'], [], [4]);
     } else {
       html += tbl(['Location','Hazard / Issue','Risk','Action Required'], rows.length ? rows.map(r=>[r.location,r.hazard,r.risk,r.action]) : [['None','','','']], ['20%','36%','14%','30%']);
     }
     t.push('OH&S ISSUES','-'.repeat(40));
-    if(rows.length) rows.forEach(r=>t.push(`${r.location||'[Location]'} — ${r.hazard||'[Hazard]'} — Risk: ${r.risk||'—'} — Action: ${r.action||'—'}${(r.photo && r.photoInclude)?' (photo attached)':''}`));
+    if(rows.length) rows.forEach(r=>t.push(`${r.location||'[Location]'} — ${r.hazard||'[Hazard]'} — Risk: ${r.risk||'—'} — Action: ${r.action||'—'}${hasPh(r)?' (photo attached)':''}`));
     else t.push('None');
     t.push('');
   }
@@ -897,7 +874,7 @@ function buildReport(){
   if(included('obs')){
     const rows = obsList.collect();
     html += `<h2 style="font-size:16px;font-weight:bold;margin:18px 0 6px;">Observations</h2>`;
-    const hasPhotos = rows.some(r=>r.photo && r.photoInclude);
+    const hasPhotos = rows.some(r=>hasPh(r));
     if(hasPhotos){
       const imgCell = r => photoCell(r);
       html += tbl(['Area','Observation','Status','Photo'], rows.map(r=>[r.area,r.note,r.status,imgCell(r)]), ['18%','40%','16%','26%'], [], [3]);
@@ -905,46 +882,46 @@ function buildReport(){
       html += tbl(['Area','Observation','Status'], rows.map(r=>[r.area,r.note,r.status]), ['22%','56%','22%']);
     }
     t.push('OBSERVATIONS','-'.repeat(40));
-    rows.forEach(r=>t.push(`${r.area||'[Area]'}: ${r.note||'—'} [${r.status}]${(r.photo && r.photoInclude)?' (photo attached)':''}`));
+    rows.forEach(r=>t.push(`${r.area||'[Area]'}: ${r.note||'—'} [${r.status}]${hasPh(r)?' (photo attached)':''}`));
     t.push('');
   }
 
   if(included('carry')){
     const rows = carryList.collect();
     html += `<h2 style="font-size:16px;font-weight:bold;margin:18px 0 6px;">Carry Over</h2>`;
-    if(rows.some(r=>r.photo && r.photoInclude)){
+    if(rows.some(r=>hasPh(r))){
       html += tbl(['Qty','Unit','Product Description','Production Date','BB Date','Photo'], rows.map(r=>[r.qty,r.unit,r.product,r.prodDate,r.bbDate,photoCell(r)]), ['7%','10%','36%','15%','15%'], [], [5]);
     } else {
       html += tbl(['Qty','Unit','Product Description','Production Date','BB Date'], rows.map(r=>[r.qty,r.unit,r.product,r.prodDate,r.bbDate]), ['8%','12%','44%','18%','18%']);
     }
     t.push('CARRY OVER','-'.repeat(40));
-    rows.forEach(r=>t.push(`Qty ${r.qty}${r.unit?' '+r.unit:''} — ${r.product||'[Product]'} | Prod: ${r.prodDate||'—'} | BB: ${r.bbDate||'—'}${(r.photo && r.photoInclude)?' (photo attached)':''}`));
+    rows.forEach(r=>t.push(`Qty ${r.qty}${r.unit?' '+r.unit:''} — ${r.product||'[Product]'} | Prod: ${r.prodDate||'—'} | BB: ${r.bbDate||'—'}${hasPh(r)?' (photo attached)':''}`));
     t.push('');
   }
 
   if(included('fifo')){
     const rows = fifoList.collect();
     html += `<h2 style="font-size:16px;font-weight:bold;margin:18px 0 6px;">Product Control (FIFO) – Near BB / Use-By Date</h2>`;
-    if(rows.some(r=>r.photo && r.photoInclude)){
+    if(rows.some(r=>hasPh(r))){
       html += tbl(['Qty','Unit','Product Detail','Pallet #','BB/Use-By','Location','Action','Photo'], rows.map(r=>[r.qty,r.unit,r.product,r.pallet,r.bbDate,r.location,r.action,photoCell(r)]), ['6%','8%','20%','8%','11%','13%','15%'], [], [7]);
     } else {
       html += tbl(['Qty','Unit','Product Detail','Pallet #','BB/Use-By','Location','Action'], rows.map(r=>[r.qty,r.unit,r.product,r.pallet,r.bbDate,r.location,r.action]), ['7%','9%','27%','10%','13%','16%','18%']);
     }
     t.push('PRODUCT CONTROL (FIFO)','-'.repeat(40));
-    rows.forEach(r=>t.push(`Qty ${r.qty}${r.unit?' '+r.unit:''} — ${r.product||'[Product]'} | Pallet ${r.pallet||'—'} | ${r.bbDate||'—'} | ${r.location||'—'} | ${r.action||'—'}${(r.photo && r.photoInclude)?' (photo attached)':''}`));
+    rows.forEach(r=>t.push(`Qty ${r.qty}${r.unit?' '+r.unit:''} — ${r.product||'[Product]'} | Pallet ${r.pallet||'—'} | ${r.bbDate||'—'} | ${r.location||'—'} | ${r.action||'—'}${hasPh(r)?' (photo attached)':''}`));
     t.push('');
   }
 
   if(included('qahold')){
     const rows = qaholdList.collect();
     html += `<h2 style="font-size:16px;font-weight:bold;margin:18px 0 6px;">QA Hold Shelf</h2>`;
-    if(rows.some(r=>r.photo && r.photoInclude)){
+    if(rows.some(r=>hasPh(r))){
       html += tbl(['Qty','Unit','Product Detail','Supplier','Pallet #','BB/Use-By','Action','Photo'], rows.map(r=>[r.qty,r.unit,r.product,r.supplier,r.pallet,r.bbDate,r.action,photoCell(r)]), ['6%','7%','19%','11%','9%','11%','17%'], [], [7]);
     } else {
       html += tbl(['Qty','Unit','Product Detail','Supplier','Pallet #','BB/Use-By','Action'], rows.map(r=>[r.qty,r.unit,r.product,r.supplier,r.pallet,r.bbDate,r.action]), ['7%','8%','25%','14%','11%','14%','21%']);
     }
     t.push('QA HOLD SHELF','-'.repeat(40));
-    if(rows.length) rows.forEach(r=>t.push(`${r.qty||'—'}${r.unit?' '+r.unit:''} — ${r.product||'[Product]'} | Supplier: ${r.supplier||'—'} | Pallet ${r.pallet||'—'} | ${r.bbDate||'—'} | Action: ${r.action||'—'}${(r.photo && r.photoInclude)?' (photo attached)':''}`));
+    if(rows.length) rows.forEach(r=>t.push(`${r.qty||'—'}${r.unit?' '+r.unit:''} — ${r.product||'[Product]'} | Supplier: ${r.supplier||'—'} | Pallet ${r.pallet||'—'} | ${r.bbDate||'—'} | Action: ${r.action||'—'}${hasPh(r)?' (photo attached)':''}`));
     else t.push('None');
     t.push('');
   }
@@ -952,13 +929,13 @@ function buildReport(){
   if(included('onqahold')){
     const rows = onQaHoldList.collect();
     html += `<h2 style="font-size:16px;font-weight:bold;margin:18px 0 6px;">ON QA HOLD: For Inspection and Approval</h2>`;
-    if(rows.some(r=>r.photo && r.photoInclude)){
+    if(rows.some(r=>hasPh(r))){
       html += tbl(['Qty','Unit','Description','Supplier','Pallet #','BB/Use-By','Location','Action','Photo'], rows.map(r=>[r.qty,r.unit,r.description,r.supplier,r.pallet,r.bbDate,r.location,r.action,photoCell(r)]), ['5%','6%','17%','9%','8%','9%','10%','14%'], [], [8]);
     } else {
       html += tbl(['Qty','Unit','Description','Supplier','Pallet #','BB/Use-By','Location','Action'], rows.map(r=>[r.qty,r.unit,r.description,r.supplier,r.pallet,r.bbDate,r.location,r.action]), ['6%','7%','22%','12%','10%','12%','13%','18%']);
     }
     t.push('ON QA HOLD: FOR INSPECTION AND APPROVAL','-'.repeat(40));
-    if(rows.length) rows.forEach(r=>t.push(`${r.qty||'—'}${r.unit?' '+r.unit:''} — ${r.description||'[Description]'} | Supplier: ${r.supplier||'—'} | Pallet ${r.pallet||'—'} | ${r.bbDate||'—'} | ${r.location||'—'} | Action: ${r.action||'—'}${(r.photo && r.photoInclude)?' (photo attached)':''}`));
+    if(rows.length) rows.forEach(r=>t.push(`${r.qty||'—'}${r.unit?' '+r.unit:''} — ${r.description||'[Description]'} | Supplier: ${r.supplier||'—'} | Pallet ${r.pallet||'—'} | ${r.bbDate||'—'} | ${r.location||'—'} | Action: ${r.action||'—'}${hasPh(r)?' (photo attached)':''}`));
     else t.push('None');
     t.push('');
   }
@@ -966,13 +943,13 @@ function buildReport(){
   if(included('probe')){
     const rows = probeList.collect().filter(r => r.reading || r.comment || r.action || r.photo);
     html += `<h2 style="font-size:16px;font-weight:bold;margin:18px 0 6px;">Probe Calibration</h2>`;
-    if(rows.some(r=>r.photo && r.photoInclude)){
+    if(rows.some(r=>hasPh(r))){
       html += tbl(['Probe ID','Reading','Comments','Action','Photo'], rows.length ? rows.map(r=>[r.id,r.reading,r.comment,r.action,photoCell(r)]) : [['None','','','','']], ['12%','11%','32%','24%'], [], [4]);
     } else {
       html += tbl(['Probe ID','Reading','Comments','Action'], rows.length ? rows.map(r=>[r.id,r.reading,r.comment,r.action]) : [['None','','','']], ['16%','14%','40%','30%']);
     }
     t.push('PROBE CALIBRATION','-'.repeat(40));
-    if(rows.length) rows.forEach(r=>t.push(`${r.id||'—'}: ${r.reading||'—'} ${r.comment?'| '+r.comment:''}${r.action?' | Action: '+r.action:''}${(r.photo && r.photoInclude)?' (photo attached)':''}`));
+    if(rows.length) rows.forEach(r=>t.push(`${r.id||'—'}: ${r.reading||'—'} ${r.comment?'| '+r.comment:''}${r.action?' | Action: '+r.action:''}${hasPh(r)?' (photo attached)':''}`));
     else t.push('None');
     t.push('');
   }
@@ -980,13 +957,13 @@ function buildReport(){
   if(included('oxybaby')){
     const rows = oxybabyList.collect();
     html += `<h2 style="font-size:16px;font-weight:bold;margin:18px 0 6px;">Oxybaby Calibration</h2>`;
-    if(rows.some(r=>r.photo && r.photoInclude)){
+    if(rows.some(r=>hasPh(r))){
       html += tbl(['Unit ID','Reading','Comments','Action','Photo'], rows.map(r=>[r.unitId,r.reading,r.comment,r.action,photoCell(r)]), ['12%','11%','32%','24%'], [], [4]);
     } else {
       html += tbl(['Unit ID','Reading','Comments','Action'], rows.map(r=>[r.unitId,r.reading,r.comment,r.action]), ['16%','14%','40%','30%']);
     }
     t.push('OXYBABY CALIBRATION','-'.repeat(40));
-    if(rows.length) rows.forEach(r=>t.push(`${r.unitId||'—'}: ${r.reading||'—'} ${r.comment?'| '+r.comment:''}${r.action?' | Action: '+r.action:''}${(r.photo && r.photoInclude)?' (photo attached)':''}`));
+    if(rows.length) rows.forEach(r=>t.push(`${r.unitId||'—'}: ${r.reading||'—'} ${r.comment?'| '+r.comment:''}${r.action?' | Action: '+r.action:''}${hasPh(r)?' (photo attached)':''}`));
     else t.push('None');
     t.push('');
   }
@@ -994,13 +971,13 @@ function buildReport(){
   if(included('callouts')){
     const rows = calloutList.collect();
     html += `<h2 style="font-size:16px;font-weight:bold;margin:18px 0 6px;">Callouts</h2>`;
-    if(rows.some(r=>r.photo && r.photoInclude)){
+    if(rows.some(r=>hasPh(r))){
       html += tbl(['Item / Equipment','Issue','Action Required','Photo'], rows.length ? rows.map(r=>[r.item,r.issue,r.action,photoCell(r)]) : [['None','','','']], ['17%','32%','28%'], [], [3]);
     } else {
       html += tbl(['Item / Equipment','Issue','Action Required'], rows.length ? rows.map(r=>[r.item,r.issue,r.action]) : [['None','','']], ['22%','42%','36%']);
     }
     t.push('CALLOUTS','-'.repeat(40));
-    if(rows.length) rows.forEach(r=>t.push(`${r.item||'[Item]'} — ${r.issue||'[Issue]'} — Action: ${r.action||'—'}${(r.photo && r.photoInclude)?' (photo attached)':''}`));
+    if(rows.length) rows.forEach(r=>t.push(`${r.item||'[Item]'} — ${r.issue||'[Issue]'} — Action: ${r.action||'—'}${hasPh(r)?' (photo attached)':''}`));
     else t.push('None');
   }
 

@@ -137,6 +137,18 @@
       <textarea id="listProbeIds"></textarea>
       <label>Observation statuses (one per line)</label>
       <textarea id="listStatuses"></textarea>
+      <label>Suppliers (one per line)</label>
+      <textarea id="listSuppliers"></textarea>
+      <label>Callout items / equipment (one per line)</label>
+      <textarea id="listCallItems"></textarea>
+      <label>Callout issues (one per line)</label>
+      <textarea id="listCallIssues"></textarea>
+      <label>Callout actions (one per line)</label>
+      <textarea id="listCallActions"></textarea>
+      <label>OH&amp;S hazards / issues (one per line)</label>
+      <textarea id="listOhsHazards"></textarea>
+      <label>OH&amp;S actions required (one per line)</label>
+      <textarea id="listOhsActions"></textarea>
       <label>OH&amp;S risk levels (one per line)</label>
       <textarea id="listRisk"></textarea>
       <div class="hint" style="margin-top:14px;border-top:1px solid #ccc;padding-top:10px;">Danger zone</div>
@@ -252,6 +264,12 @@
 <datalist id="dl_probeids"></datalist>
 <datalist id="dl_statuses"></datalist>
 <datalist id="dl_risk"></datalist>
+<datalist id="dl_ohshazards"></datalist>
+<datalist id="dl_ohsactions"></datalist>
+<datalist id="dl_suppliers"></datalist>
+<datalist id="dl_callitems"></datalist>
+<datalist id="dl_callissues"></datalist>
+<datalist id="dl_callactions"></datalist>
 
 <script>
 let autosaveTimer = null;
@@ -312,6 +330,12 @@ const DEFAULT_LISTS = {
   probeIds: PROBES.slice(),
   statuses: ['OK','Attention','Cleaning in progress','Needs to be fixed','Action Required'],
   riskLevels: ['Low','Medium','High','Immediate Danger'],
+  ohsHazards: ['Wet / slippery floor','Damaged equipment guard','Blocked fire exit','Chemical spill','Trip hazard','Broken pallet','Poor lighting','Manual handling risk'],
+  suppliers: [],
+  calloutItems: [],
+  calloutIssues: [],
+  calloutActions: [],
+  ohsActions: ['Place wet floor sign','Clean up immediately','Isolate equipment','Report to maintenance','Remove from use','Restrict access','Repair required'],
 };
 function loadLists(){
   try{
@@ -340,6 +364,12 @@ function renderListConsumers(){
   document.getElementById('dl_probeids').innerHTML = LISTS.probeIds.map(x=>`<option>${esc(x)}</option>`).join('');
   document.getElementById('dl_statuses').innerHTML = LISTS.statuses.map(x=>`<option>${esc(x)}</option>`).join('');
   document.getElementById('dl_risk').innerHTML = LISTS.riskLevels.map(x=>`<option>${esc(x)}</option>`).join('');
+  document.getElementById('dl_ohshazards').innerHTML = LISTS.ohsHazards.map(x=>`<option>${esc(x)}</option>`).join('');
+  document.getElementById('dl_suppliers').innerHTML = LISTS.suppliers.map(x=>`<option>${esc(x)}</option>`).join('');
+  document.getElementById('dl_callitems').innerHTML = LISTS.calloutItems.map(x=>`<option>${esc(x)}</option>`).join('');
+  document.getElementById('dl_callissues').innerHTML = LISTS.calloutIssues.map(x=>`<option>${esc(x)}</option>`).join('');
+  document.getElementById('dl_callactions').innerHTML = LISTS.calloutActions.map(x=>`<option>${esc(x)}</option>`).join('');
+  document.getElementById('dl_ohsactions').innerHTML = LISTS.ohsActions.map(x=>`<option>${esc(x)}</option>`).join('');
 }
 function renderLists(){
   document.getElementById('listUnits').value = LISTS.units.join('\n');
@@ -356,11 +386,17 @@ function renderLists(){
   document.getElementById('listProbeIds').value = LISTS.probeIds.join('\n');
   document.getElementById('listStatuses').value = LISTS.statuses.join('\n');
   document.getElementById('listRisk').value = LISTS.riskLevels.join('\n');
+  document.getElementById('listOhsHazards').value = LISTS.ohsHazards.join('\n');
+  document.getElementById('listOhsActions').value = LISTS.ohsActions.join('\n');
+  document.getElementById('listSuppliers').value = LISTS.suppliers.join('\n');
+  document.getElementById('listCallItems').value = LISTS.calloutItems.join('\n');
+  document.getElementById('listCallIssues').value = LISTS.calloutIssues.join('\n');
+  document.getElementById('listCallActions').value = LISTS.calloutActions.join('\n');
   renderListConsumers();
 }
-['listUnits','listProducts','listAldiProducts','listColesProducts','listLocations','listAreas','listActions','listObservations','listProbeComments','listProbeActions','listOxyUnits','listProbeIds','listStatuses','listRisk'].forEach(id=>{
+['listUnits','listProducts','listAldiProducts','listColesProducts','listLocations','listAreas','listActions','listObservations','listProbeComments','listProbeActions','listOxyUnits','listProbeIds','listStatuses','listRisk','listOhsHazards','listOhsActions','listSuppliers','listCallItems','listCallIssues','listCallActions'].forEach(id=>{
   document.getElementById(id).addEventListener('input', ()=>{
-    const map = {listUnits:'units', listProducts:'products', listAldiProducts:'aldiProducts', listColesProducts:'colesProducts', listLocations:'locations', listAreas:'areas', listActions:'actions', listObservations:'observations', listProbeComments:'probeComments', listProbeActions:'probeActions', listOxyUnits:'oxyUnitIds', listProbeIds:'probeIds', listStatuses:'statuses', listRisk:'riskLevels'};
+    const map = {listUnits:'units', listProducts:'products', listAldiProducts:'aldiProducts', listColesProducts:'colesProducts', listLocations:'locations', listAreas:'areas', listActions:'actions', listObservations:'observations', listProbeComments:'probeComments', listProbeActions:'probeActions', listOxyUnits:'oxyUnitIds', listProbeIds:'probeIds', listStatuses:'statuses', listRisk:'riskLevels', listOhsHazards:'ohsHazards', listOhsActions:'ohsActions', listSuppliers:'suppliers', listCallItems:'calloutItems', listCallIssues:'calloutIssues', listCallActions:'calloutActions'};
     LISTS[map[id]] = document.getElementById(id).value.split('\n').map(s=>s.trim()).filter(Boolean);
     saveLists();
     renderListConsumers();
@@ -376,7 +412,7 @@ const DATALIST_TO_LISTKEY = {
   dl_units: 'units', dl_products: 'products', dl_locations: 'locations',
   dl_areas: 'areas', dl_actions: 'actions', dl_observations: 'observations',
   dl_probecomments: 'probeComments', dl_probeactions: 'probeActions',
-  dl_oxyunits: 'oxyUnitIds', dl_probeids: 'probeIds', dl_statuses: 'statuses', dl_risk: 'riskLevels',
+  dl_oxyunits: 'oxyUnitIds', dl_probeids: 'probeIds', dl_statuses: 'statuses', dl_risk: 'riskLevels', dl_ohshazards: 'ohsHazards', dl_ohsactions: 'ohsActions', dl_suppliers: 'suppliers', dl_callitems: 'calloutItems', dl_callissues: 'calloutIssues', dl_callactions: 'calloutActions',
 };
 function closeAllCombos(except){
   document.querySelectorAll('.combo-panel.open').forEach(p=>{ if(p !== except) p.classList.remove('open'); });
@@ -430,6 +466,21 @@ function initCombos(root){
 }
 document.addEventListener('click', e=>{
   if(!e.target.closest('.combo-wrap')) closeAllCombos();
+});
+// Any new value typed into ANY dropdown field is remembered automatically for next time
+document.addEventListener('change', e=>{
+  const el = e.target;
+  if(!el.classList || !el.classList.contains('combo-input')) return;
+  const listKey = DATALIST_TO_LISTKEY[el.dataset.list];
+  if(!listKey) return;
+  const v = el.value.trim();
+  if(!v) return;
+  const all = listKey==='products' ? [...LISTS.products, ...LISTS.aldiProducts, ...LISTS.colesProducts] : LISTS[listKey];
+  if(all.some(x=>x.toLowerCase()===v.toLowerCase())) return;
+  LISTS[listKey].push(v);
+  saveLists();
+  renderLists();
+  setStatus('Added "'+v+'" to the dropdown list', true);
 });
 
 // ---- Day pills ----
@@ -694,7 +745,7 @@ const qaholdList = makeEntryList('qaholdList', [
   {key:'qty', label:'Qty', type:'number'},
   {key:'unit', label:'Unit', type:'datalist', list:'dl_units'},
   {key:'product', label:'Product Detail', type:'datalist', list:'dl_products', full:true},
-  {key:'supplier', label:'Supplier', type:'text'},
+  {key:'supplier', label:'Supplier', type:'datalist', list:'dl_suppliers'},
   {key:'pallet', label:'Pallet #', type:'text'},
   {key:'bbDate', label:'BB/Use-By Date', type:'date'},
   {key:'action', label:'Action', type:'datalist', list:'dl_actions'},
@@ -706,7 +757,7 @@ const onQaHoldList = makeEntryList('onQaHoldList', [
   {key:'qty', label:'Qty', type:'number'},
   {key:'unit', label:'Unit', type:'datalist', list:'dl_units'},
   {key:'description', label:'Description', type:'datalist', list:'dl_products', full:true},
-  {key:'supplier', label:'Supplier', type:'text'},
+  {key:'supplier', label:'Supplier', type:'datalist', list:'dl_suppliers'},
   {key:'pallet', label:'Pallet #', type:'text'},
   {key:'bbDate', label:'BB/Use-By Date', type:'date'},
   {key:'location', label:'Location', type:'datalist', list:'dl_locations'},
@@ -725,18 +776,18 @@ const oxybabyList = makeEntryList('oxybabyList', [
 function addOxybaby(){ oxybabyList.add(); }
 
 const calloutList = makeEntryList('calloutList', [
-  {key:'item', label:'Item / Equipment', type:'text', full:true},
-  {key:'issue', label:'Issue', type:'text', full:true},
-  {key:'action', label:'Action Required', type:'text', full:true},
+  {key:'item', label:'Item / Equipment', type:'datalist', list:'dl_callitems', full:true},
+  {key:'issue', label:'Issue', type:'datalist', list:'dl_callissues', full:true},
+  {key:'action', label:'Action Required', type:'datalist', list:'dl_callactions', full:true},
   {key:'photo', label:'Photo', type:'photo'},
 ]);
 function addCallout(){ calloutList.add(); }
 
 const ohsList = makeEntryList('ohsList', [
   {key:'location', label:'Location / Area', type:'datalist', list:'dl_areas'},
-  {key:'hazard', label:'Hazard / Issue', type:'text', full:true},
+  {key:'hazard', label:'Hazard / Issue', type:'datalist', list:'dl_ohshazards', full:true},
   {key:'risk', label:'Risk Level', type:'datalist', list:'dl_risk'},
-  {key:'action', label:'Action Required', type:'text', full:true},
+  {key:'action', label:'Action Required', type:'datalist', list:'dl_ohsactions', full:true},
   {key:'photo', label:'Photo', type:'photo'},
 ]);
 function addOhs(){ ohsList.add(); }

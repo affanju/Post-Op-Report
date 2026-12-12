@@ -272,6 +272,8 @@
     <button class="primary" onclick="exportData()">💾 Save backup</button>
     <button onclick="document.getElementById('importFile').click()">📥 Restore backup</button>
   </div>
+  <div class="actionbar" style="margin-top:8px;padding:0;"><button onclick="shareBackup()">☁️ Save to Drive / share</button></div>
+  <div class="bc-text" style="margin-top:6px;font-size:.78rem;">Opens your phone's share menu. Choose <b>Drive</b> (or Gmail, Files…) to keep a copy off this phone.</div>
   <input type="file" id="importFile" accept="application/json,.json" style="display:none;">
   <div id="backupInfo" class="bc-info"></div>
 </div>
@@ -1279,12 +1281,17 @@ function exportData(){
 async function shareBackup(){
   try{
     flushSave();
+    if(Object.keys(buildBundle().data).length===0){ setStatus('Nothing to save yet', true); return; }
     const file = new File([JSON.stringify(buildBundle(), null, 2)], backupFileName(), {type:'application/json'});
     if(navigator.canShare && navigator.canShare({files:[file]})){
       await navigator.share({files:[file], title:'Post-Op backup'});
       markBackup();
-    } else { exportData(); }
-  }catch(e){ if(e && e.name!=='AbortError') setStatus('Share failed: '+e.message, true); }
+      toast('✔ Backup shared. If you chose Drive, it is saved there.');
+    } else {
+      exportData();
+      toast('Sharing isn\'t available in this browser, so the backup was saved to Downloads instead. Upload it to Drive from the Files app.', 9000);
+    }
+  }catch(e){ if(e && e.name!=='AbortError') setStatus('Could not share: '+e.message, true); }
 }
 if(['file:','content:'].includes(location.protocol)) document.getElementById('fileWarn').style.display='block';
 updateBackupInfo();

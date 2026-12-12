@@ -1268,15 +1268,45 @@ document.getElementById('importFile').addEventListener('change', (e)=>{
       const keys = Object.keys(data);
       if(keys.length === 0){ setStatus('That file has no saved data in it', true); return; }
       if(!confirm(`Import ${keys.length} saved item(s)? This will overwrite any drafts/lists with the same date or name already on this device.`)) return;
+      const hasContent = raw=>{
+        try{
+          const st = JSON.parse(raw);
+          return !!(st.score || (st.flags||[]).some(f=>(f.v&&f.v!=='None')||f.n) ||
+            ['carry','fifo','qahold','onqahold','oxybaby','callouts','ohs'].some(k=>(st[k]||[]).length) ||
+            (st.obs||[]).some(o=>o.note||o.photo||(o.status&&o.status!=='OK')) ||
+            (st.probes||[]).some(r=>r.reading||r.comment||r.action||r.photo));
+        }catch(e){ return false; }
+      };
       keys.forEach(k=>{
-        if(k.startsWith('postop-')) localStorage.setItem(k, data[k]);
+        if(!k.startsWith('postop-')) return;
+        // never let a blank day in the backup overwrite a day that has real data on this device
+        if(k.startsWith('postop-draft-v2:')){
+          const local = localStorage.getItem(k);
+          if(local && hasContent(local) && !hasContent(data[k])) return;
+        }
+        localStorage.setItem(k, data[k]);
       });
       LISTS = loadLists();
       renderLists();
-      // reload today's draft (or whichever date is currently selected) so the screen reflects the import
-      const raw = localStorage.getItem('postop-draft-v2:' + document.getElementById('f_date').value);
-      if(raw) applyState(JSON.parse(raw));
-      setStatus(`Imported ${keys.length} saved item(s)`, true);
+      // Show the right day: the current date if the backup has it, else the backup's last-used date, else the newest saved day
+      const dates = keys.filter(k=>k.startsWith('postop-draft-v2:')).map(k=>k.slice('postop-draft-v2:'.length)).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+      const withData = dates.filter(d=>hasContent(data['postop-draft-v2:'+d]));
+      const ld = data['postop-lastdate'];
+      let show = null;
+      if(ld && withData.includes(ld)) show = ld;
+      else if(withData.length) show = withData[withData.length-1];
+      else if(ld && dates.includes(ld)) show = ld;
+      else if(dates.length) show = dates[dates.length-1];
+      if(show){
+        const raw = localStorage.getItem('postop-draft-v2:' + show);
+        document.getElementById('f_date').value = show;
+        lastKnownDate = show;
+        try{ localStorage.setItem('postop-lastdate', show); }catch(e){}
+        applyState(JSON.parse(raw));
+        setStatus(`Restored ${dates.length} saved day(s). Showing ${show}. Days with data: ${withData.join(', ')||'none'}. Use "Load a different date" to switch.`, true);
+      } else {
+        setStatus('Restored your dropdown lists, but that backup has no saved report days in it.', true);
+      }
     }catch(err){
       setStatus('Import failed — that doesn\'t look like a valid backup file', true);
     }

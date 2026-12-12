@@ -274,7 +274,7 @@
   </div>
   <div class="actionbar" style="margin-top:8px;padding:0;"><button onclick="shareBackup()">☁️ Save to Drive / share</button></div>
   <div class="bc-text" style="margin-top:6px;font-size:.78rem;">Opens your phone's share menu. Choose <b>Drive</b> (or Gmail, Files…) to keep a copy off this phone.</div>
-  <input type="file" id="importFile" accept="application/json,.json" style="display:none;">
+  <input type="file" id="importFile" style="display:none;">
   <div id="backupInfo" class="bc-info"></div>
 </div>
 <div class="status" id="status" style="margin-bottom:90px;"></div>
@@ -1298,52 +1298,77 @@ updateBackupInfo();
 if(savedDays().length===0) document.getElementById('welcome').style.display='block';
 document.getElementById('importFile').addEventListener('change', (e)=>{
   const file = e.target.files[0];
+  e.target.value = '';
   if(!file) return;
   const reader = new FileReader();
+  reader.onerror = ()=>setStatus('Could not open "'+file.name+'". Try saving the backup to Downloads first, then choose it from there.', true);
   reader.onload = () => {
+    // 1. read the file
+    let bundle;
     try{
-      const bundle = JSON.parse(reader.result);
-      const data = bundle.data || bundle; // tolerate a raw key/value dump too
-      const keys = Object.keys(data);
-      if(keys.length === 0){ setStatus('That file has no saved data in it', true); return; }
-      if(!confirm('Restore this backup? Reports in the file replace the same days on this phone.')) return;
-      const hasContent = stateHasContent;
-      keys.forEach(k=>{
-        if(!k.startsWith('postop-')) return;
-        // never let a blank day in the backup overwrite a day that has real data on this device
-        if(k.startsWith('postop-draft-v2:')){
-          const local = localStorage.getItem(k);
-          if(local && hasContent(local) && !hasContent(data[k])) return;
-        }
-        localStorage.setItem(k, data[k]);
-      });
-      LISTS = loadLists();
-      renderLists();
-      // Show the right day: the current date if the backup has it, else the backup's last-used date, else the newest saved day
-      const dates = keys.filter(k=>k.startsWith('postop-draft-v2:')).map(k=>k.slice('postop-draft-v2:'.length)).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
-      const withData = dates.filter(d=>hasContent(data['postop-draft-v2:'+d]));
-      const ld = data['postop-lastdate'];
-      let show = null;
-      if(ld && withData.includes(ld)) show = ld;
-      else if(withData.length) show = withData[withData.length-1];
-      else if(ld && dates.includes(ld)) show = ld;
-      else if(dates.length) show = dates[dates.length-1];
-      if(show){
-        const raw = localStorage.getItem('postop-draft-v2:' + show);
-        document.getElementById('f_date').value = show;
-        lastKnownDate = show;
-        try{ localStorage.setItem('postop-lastdate', show); }catch(e){}
-        applyState(JSON.parse(raw));
-        setStatus(`✔ Restored! Showing ${prettyDate(show)}. Tap 📂 Saved reports to open other days (${withData.length} day${withData.length===1?'':'s'} restored).`, true);
-        document.getElementById('welcome').style.display='none';
-        window.scrollTo({top:0});
-      } else {
-        setStatus('Restored your dropdown lists, but that backup has no saved report days in it.', true);
-      }
+      bundle = JSON.parse(String(reader.result).replace(/^﻿/, ''));
     }catch(err){
-      setStatus('Import failed — that doesn\'t look like a valid backup file', true);
+      setStatus('"'+file.name+'" is not a Post-Op backup (it could not be read). Choose a file named like postop-backup-2026-12-12-0930.json', true);
+      return;
     }
-    e.target.value = '';
+    const data = (bundle && bundle.data && typeof bundle.data==='object') ? bundle.data : bundle;
+    const keys = (data && typeof data==='object') ? Object.keys(data).filter(k=>k.startsWith('postop-')) : [];
+    if(keys.length === 0){
+      setStatus('"'+file.name+'" has no Post-Op data in it. Choose a backup made with Save backup.', true);
+      return;
+    }
+    if(!confirm('Restore this backup? Reports in the file replace the same days on this phone.')) return;
+    // 2. store it, one item at a time, so one problem cannot block everything
+    const asText = v => (typeof v==='string') ? v : JSON.stringify(v);
+    let failed = 0, droppedPhotos = 0;
+    keys.forEach(k=>{
+      const val = asText(data[k]);
+      if(k.startsWith('postop-draft-v2:')){
+        const local = localStorage.getItem(k);
+        if(local && stateHasContent(local) && !stateHasContent(val)) return; // never replace real data with a blank day
+      }
+      try{ localStorage.setItem(k, val); }
+      catch(err){
+        // storage full: retry without photos so the typed data still comes back
+        try{
+          if(k.startsWith('postop-draft-v2:')){
+            const st = JSON.parse(val);
+            ['obs','carry','fifo','qahold','onqahold','oxybaby','callouts','ohs','probes'].forEach(f=>(st[f]||[]).forEach(r=>{ r.photo=''; r.photos=[]; r.photoInclude=false; }));
+            localStorage.setItem(k, JSON.stringify(st)); droppedPhotos++;
+          } else failed++;
+        }catch(e2){ failed++; }
+      }
+    });
+    try{ LISTS = loadLists(); renderLists(); }catch(err){}
+    // 3. show the right day
+    const dates = keys.filter(k=>k.startsWith('postop-draft-v2:')).map(k=>k.slice('postop-draft-v2:'.length)).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+    const withData = dates.filter(d=>stateHasContent(asText(data['postop-draft-v2:'+d])));
+    const ld = data['postop-lastdate'];
+    let show = null;
+    if(ld && withData.includes(ld)) show = ld;
+    else if(withData.length) show = withData[withData.length-1];
+    else if(ld && dates.includes(ld)) show = ld;
+    else if(dates.length) show = dates[dates.length-1];
+    if(!show){
+      setStatus('Restored your dropdown lists, but the backup has no saved report days in it.', true);
+      return;
+    }
+    try{
+      const raw = localStorage.getItem('postop-draft-v2:' + show);
+      document.getElementById('f_date').value = show;
+      lastKnownDate = show;
+      try{ localStorage.setItem('postop-lastdate', show); }catch(err){}
+      applyState(JSON.parse(raw));
+      document.getElementById('f_date').value = show;
+      document.getElementById('welcome').style.display='none';
+      window.scrollTo({top:0});
+      let msg = `✔ Restored! Showing ${prettyDate(show)}. Tap 📂 Saved reports to open other days (${withData.length} day${withData.length===1?'':'s'} restored).`;
+      if(droppedPhotos) msg += ` Photos for ${droppedPhotos} day(s) did not fit and were left out.`;
+      if(failed) msg += ` ${failed} item(s) could not be stored.`;
+      setStatus(msg, true);
+    }catch(err){
+      setStatus('The data was restored but could not be displayed ('+(err && err.message || err)+'). Tap 📂 Saved reports and open a day.', true);
+    }
   };
   reader.readAsText(file);
 });

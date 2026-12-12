@@ -1279,19 +1279,26 @@ function exportData(){
   }
 }
 async function shareBackup(){
+  flushSave();
+  if(Object.keys(buildBundle().data).length===0){ setStatus('Nothing to save yet', true); return; }
+  const json = JSON.stringify(buildBundle(), null, 2);
+  // Android only lets web pages share certain file types, so send it as a plain-text file (.txt). Restore reads it the same way.
+  const name = backupFileName().replace(/\.json$/, '.txt');
+  let file = null;
+  try{ file = new File([json], name, {type:'text/plain'}); }catch(e){}
   try{
-    flushSave();
-    if(Object.keys(buildBundle().data).length===0){ setStatus('Nothing to save yet', true); return; }
-    const file = new File([JSON.stringify(buildBundle(), null, 2)], backupFileName(), {type:'application/json'});
-    if(navigator.canShare && navigator.canShare({files:[file]})){
+    if(file && navigator.canShare && navigator.canShare({files:[file]})){
       await navigator.share({files:[file], title:'Post-Op backup'});
       markBackup();
       toast('✔ Backup shared. If you chose Drive, it is saved there.');
-    } else {
-      exportData();
-      toast('Sharing isn\'t available in this browser, so the backup was saved to Downloads instead. Upload it to Drive from the Files app.', 9000);
+      return;
     }
-  }catch(e){ if(e && e.name!=='AbortError') setStatus('Could not share: '+e.message, true); }
+  }catch(e){
+    if(e && e.name==='AbortError') return;   // you closed the share menu
+  }
+  // sharing is blocked or unsupported here: save to Downloads instead
+  exportData();
+  toast('Your phone blocked sharing from this page, so the backup was saved to Downloads instead. Open the Files app, then Downloads, and upload it to Drive from there.', 10000);
 }
 if(['file:','content:'].includes(location.protocol)) document.getElementById('fileWarn').style.display='block';
 updateBackupInfo();

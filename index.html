@@ -70,6 +70,18 @@
   .actionbar button{ flex:1; min-width:120px; padding:12px; border-radius:6px; border:1px solid var(--line); background:#fff; font-size:.88rem; cursor:pointer; }
   .actionbar button.primary{ background:var(--amber); border-color:var(--amber); color:#1c2630; font-weight:700; }
   .actionbar button.danger{ color:var(--bad); border-color:var(--bad); }
+  .backupcard{ max-width:640px; margin:18px auto 0; padding:12px; border:1px solid var(--line); border-radius:10px; background:#fff; }
+  .bc-title{ font-weight:700; margin-bottom:4px; }
+  .bc-text{ font-size:.85rem; color:var(--steel); line-height:1.4; }
+  .bc-info{ margin-top:10px; padding:8px 10px; border-radius:8px; font-size:.85rem; }
+  #toast{ position:fixed; top:10px; left:50%; transform:translateX(-50%); max-width:92%; background:#1c2630; color:#fff; padding:12px 16px; border-radius:10px; font-size:.92rem; line-height:1.35; box-shadow:0 4px 16px rgba(0,0,0,.35); z-index:9999; display:none; text-align:center; }
+  #sheet{ position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:9000; }
+  .sheet-box{ position:absolute; left:0; right:0; bottom:0; max-height:80%; overflow:auto; background:#fff; border-radius:16px 16px 0 0; padding:14px; }
+  .sheet-head{ display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; font-size:1.05rem; }
+  .sheet-head button{ border:1px solid var(--line); background:#fff; border-radius:6px; padding:8px 12px; }
+  .sheet-item{ display:block; width:100%; text-align:left; padding:14px 12px; margin-bottom:8px; border:1px solid var(--line); border-radius:8px; background:#fff; font-size:1rem; }
+  .sheet-item small{ display:block; color:var(--steel); margin-top:2px; font-size:.8rem; }
+  .sheet-item.cur{ border-color:var(--amber); background:#fff8e8; }
   .status{ max-width:640px; margin:8px auto; padding:0 12px; font-size:.78rem; color:var(--steel); text-align:center; }
 
   #output{ max-width:640px; margin:14px auto; background:#fff; border:1px solid var(--line); border-radius:8px; padding:16px; display:none; }
@@ -91,6 +103,10 @@
 <body>
 
 <header><h1>Post-Op Report</h1></header>
+<div id="welcome" style="display:none;background:#e8f1fb;border-bottom:2px solid #7aa7d9;padding:12px 14px;font-size:.92rem;line-height:1.4;color:#17324d;">
+  <b>Nothing saved on this phone yet.</b><br>Already have a backup file? Tap <b>Restore backup</b> and choose it. Otherwise just start entering your report.
+  <div style="margin-top:8px;display:flex;gap:8px;"><button onclick="document.getElementById('importFile').click()" style="padding:9px 14px;border-radius:6px;border:1px solid #17324d;background:#fff;font-size:.9rem;">📥 Restore backup</button><button onclick="document.getElementById('welcome').style.display='none'" style="padding:9px 14px;border-radius:6px;border:1px solid #9bb;background:none;font-size:.9rem;">Start fresh</button></div>
+</div>
 <div id="fileWarn" style="display:none;background:#fdecea;color:#8a1c12;border-bottom:2px solid #b3261e;padding:10px 14px;font-size:.88rem;line-height:1.35;"><b>Opened as a file.</b> Your phone/browser may NOT keep data in this mode. Tap <b>💾 Save backup</b> often, or open the app from its web link instead.</div>
 
 <main>
@@ -242,21 +258,32 @@
 
 <div class="actionbar">
   <button class="primary" onclick="generate()">Generate report</button>
-  <button onclick="copyOut()">Copy for email</button>
-  <button onclick="saveDraft()">Save now</button>
-  <button onclick="loadDraft()">Load a different date</button>
+  <button class="primary" onclick="copyOut()">Copy for email</button>
 </div>
-<div id="backupInfo" style="margin:10px 14px 0;padding:8px 10px;border-radius:8px;background:#fff7e0;border:1px solid #e2c36b;font-size:.85rem;color:#5c4500;"></div>
 <div class="actionbar">
-  <button class="primary" onclick="exportData()">💾 Save backup to device</button>
-  <button id="shareBtn" style="display:none;" onclick="shareBackup()">Share / save to Drive</button>
-  <button onclick="document.getElementById('importFile').click()">Restore from backup</button>
-  <button id="linkBtn" style="display:none;" onclick="linkBackupFile()">Auto-save to a file…</button>
-  <button id="reconnectBtn" style="display:none;" onclick="reconnectLinked()">Reconnect backup file</button>
-  <input type="file" id="importFile" accept="application/json" style="display:none;">
+  <button onclick="openSaved()">📂 Saved reports</button>
+  <button onclick="saveDraft()">Save now</button>
 </div>
-<div class="status" id="status"></div>
-<div id="storageInfo" style="margin:6px 14px 90px;font-size:.72rem;color:#7a8791;word-break:break-all;"></div>
+
+<div class="backupcard">
+  <div class="bc-title">Backup &amp; restore</div>
+  <div class="bc-text">Your entries save automatically on this phone. To be extra safe, tap <b>Save backup</b> after entering important data. It stores a file on your phone.</div>
+  <div class="actionbar" style="margin-top:10px;padding:0;">
+    <button class="primary" onclick="exportData()">💾 Save backup</button>
+    <button onclick="document.getElementById('importFile').click()">📥 Restore backup</button>
+  </div>
+  <input type="file" id="importFile" accept="application/json,.json" style="display:none;">
+  <div id="backupInfo" class="bc-info"></div>
+</div>
+<div class="status" id="status" style="margin-bottom:90px;"></div>
+
+<div id="toast"></div>
+<div id="sheet" style="display:none;">
+  <div class="sheet-box">
+    <div class="sheet-head"><b>Saved reports</b><button onclick="closeSaved()">✕ Close</button></div>
+    <div id="sheetList"></div>
+  </div>
+</div>
 
 <datalist id="dl_units"></datalist>
 <datalist id="dl_products"></datalist>
@@ -1012,7 +1039,14 @@ function copyOut(){
     navigator.clipboard.writeText(window.__reportText).then(()=>setStatus('Copied as plain text', true));
   }
 }
+let toastTimer = null;
+function toast(msg, ms){
+  const t = document.getElementById('toast'); if(!t) return;
+  t.textContent = msg; t.style.display = 'block';
+  clearTimeout(toastTimer); toastTimer = setTimeout(()=>{ t.style.display='none'; }, ms || 4500);
+}
 function setStatus(msg, priority){
+  if(priority) toast(msg, msg.length > 80 ? 8000 : 4500);
   const now = Date.now();
   if(!priority && now < statusProtectedUntil) return; // don't clobber a recent action confirmation
   if(priority) statusProtectedUntil = now + 2500;
@@ -1075,7 +1109,7 @@ function autoSaveDraft(){
   autosaveTimer = setTimeout(()=>{
     autosaveTimer = null;
     try{
-      persistNow(); scheduleLinkedWrite();
+      persistNow();
       const now = new Date();
       setStatus(`Auto-saved at ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`);
     }catch(e){
@@ -1094,8 +1128,8 @@ try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persis
 function saveDraft(){
   try{
     const key = 'postop-draft-v2:' + (document.getElementById('f_date').value || 'undated');
-    persistNow(); scheduleLinkedWrite();
-    setStatus('Saved', true);
+    persistNow();
+    setStatus('Saved on this phone ✔', true);
   }catch(e){ setStatus('NOT SAVED: storage full or blocked. Remove some photos.', true); }
 }
 function loadDraft(){
@@ -1141,6 +1175,61 @@ function clearData(){
 }
 
 // ---- Export / Import all saved data (drafts + dropdown lists) ----
+function stateHasContent(raw){
+  try{
+    const st = typeof raw==='string' ? JSON.parse(raw) : raw;
+    return !!(st.score || (st.flags||[]).some(f=>(f.v&&f.v!=='None')||f.n) ||
+      ['carry','fifo','qahold','onqahold','oxybaby','callouts','ohs'].some(k=>(st[k]||[]).length) ||
+      (st.obs||[]).some(o=>o.note||o.photo||(o.status&&o.status!=='OK')) ||
+      (st.probes||[]).some(r=>r.reading||r.comment||r.action||r.photo));
+  }catch(e){ return false; }
+}
+function savedDays(){
+  const out = [];
+  try{
+    for(let i=0;i<localStorage.length;i++){
+      const k = localStorage.key(i) || '';
+      if(!k.startsWith('postop-draft-v2:')) continue;
+      const date = k.slice('postop-draft-v2:'.length);
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+      const raw = localStorage.getItem(k);
+      if(stateHasContent(raw)){ let sc=''; try{ sc = JSON.parse(raw).score||''; }catch(e){} out.push({date, score:sc}); }
+    }
+  }catch(e){}
+  return out.sort((a,b)=>b.date.localeCompare(a.date));
+}
+function prettyDate(d){
+  const [y,m,dd] = d.split('-').map(Number);
+  return new Date(y,m-1,dd).toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+}
+function openSaved(){
+  flushSave();
+  const cur = document.getElementById('f_date').value;
+  const days = savedDays();
+  const list = document.getElementById('sheetList');
+  list.innerHTML = '';
+  if(!days.length){ list.innerHTML = '<div style="padding:12px;color:#5b6770;">No saved reports yet. Enter some data and it will appear here.</div>'; }
+  days.forEach(d=>{
+    const b = document.createElement('button');
+    b.type='button'; b.className = 'sheet-item' + (d.date===cur?' cur':'');
+    b.innerHTML = '<b>'+prettyDate(d.date)+'</b><small>'+(d.score?('Score '+d.score+'%'):'No score entered')+(d.date===cur?' · currently open':'')+'</small>';
+    b.addEventListener('click', ()=>{ closeSaved(); openDay(d.date); });
+    list.appendChild(b);
+  });
+  document.getElementById('sheet').style.display='block';
+}
+function closeSaved(){ document.getElementById('sheet').style.display='none'; }
+function openDay(date){
+  const raw = localStorage.getItem('postop-draft-v2:'+date);
+  if(!raw) return;
+  document.getElementById('f_date').value = date;
+  lastKnownDate = date;
+  try{ localStorage.setItem('postop-lastdate', date); }catch(e){}
+  applyState(JSON.parse(raw));
+  window.scrollTo({top:0});
+  toast('Opened report for '+prettyDate(date));
+}
+document.getElementById('sheet').addEventListener('click', e=>{ if(e.target.id==='sheet') closeSaved(); });
 function buildBundle(){
   const bundle = { exportedAt: new Date().toISOString(), data: {} };
   for(let i=0; i<localStorage.length; i++){
@@ -1156,17 +1245,11 @@ function markBackup(){
 function updateBackupInfo(){
   const el = document.getElementById('backupInfo'); if(!el) return;
   let t = 0; try{ t = parseInt(localStorage.getItem('postop-lastbackup')||'0',10); }catch(e){}
-  const linked = !!linkedHandle;
-  let msg;
-  if(!t){ msg = 'No backup saved to your device yet. Tap 💾 Save backup to device.'; el.style.background='#fdecea'; el.style.borderColor='#e0a39d'; el.style.color='#8a1c12'; }
-  else {
-    const d = new Date(t), hm = String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
-    const ageMin = (Date.now()-t)/60000;
-    msg = 'Last backup to device: ' + (d.toDateString()===new Date().toDateString()?'today ':d.toLocaleDateString()+' ') + hm + (linked?' (auto-saving to your linked file)':'');
-    const stale = ageMin > 60 && !linked;
-    el.style.background = stale?'#fff7e0':'#e8f5e9'; el.style.borderColor = stale?'#e2c36b':'#a5d6a7'; el.style.color = stale?'#5c4500':'#1b5e20';
-  }
-  el.textContent = msg;
+  if(!t){ el.textContent='No backup saved yet.'; el.style.background='#fdecea'; el.style.color='#8a1c12'; return; }
+  const d = new Date(t), hm = String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+  const stale = (Date.now()-t) > 3600000;
+  el.textContent='Last backup: ' + (d.toDateString()===new Date().toDateString()?'today ':d.toLocaleDateString()+' ') + hm;
+  el.style.background = stale?'#fff7e0':'#e8f5e9'; el.style.color = stale?'#5c4500':'#1b5e20';
 }
 function backupFileName(){
   const d = new Date(), p2 = n=>String(n).padStart(2,'0');
@@ -1188,7 +1271,7 @@ function exportData(){
     a.remove();
     setTimeout(()=>URL.revokeObjectURL(url), 5000);
     markBackup();
-    setStatus('Backup saved to your Downloads folder. To get your data back, tap Restore from backup.', true);
+    setStatus('✔ Backup saved to your Downloads folder. To get data back later, tap Restore backup.', true);
   }catch(e){
     setStatus('Backup failed: ' + e.message, true);
   }
@@ -1203,60 +1286,9 @@ async function shareBackup(){
     } else { exportData(); }
   }catch(e){ if(e && e.name!=='AbortError') setStatus('Share failed: '+e.message, true); }
 }
-// ---- Optional: continuous auto-save to a file on the device (Chrome/Edge on computers & supported phones) ----
-let linkedHandle = null, linkedTimer = null;
-function idbOpen(){
-  return new Promise((res,rej)=>{ const r=indexedDB.open('postop-handles',1); r.onupgradeneeded=()=>r.result.createObjectStore('h'); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); });
-}
-async function idbPut(k,v){ const db=await idbOpen(); return new Promise((res,rej)=>{ const t=db.transaction('h','readwrite'); t.objectStore('h').put(v,k); t.oncomplete=res; t.onerror=()=>rej(t.error); }); }
-async function idbGet(k){ const db=await idbOpen(); return new Promise((res,rej)=>{ const q=db.transaction('h').objectStore('h').get(k); q.onsuccess=()=>res(q.result); q.onerror=()=>rej(q.error); }); }
-async function writeLinked(){
-  if(!linkedHandle) return;
-  try{
-    const w = await linkedHandle.createWritable();
-    await w.write(JSON.stringify(buildBundle(), null, 2));
-    await w.close();
-    markBackup();
-  }catch(e){ linkedHandle=null; document.getElementById('reconnectBtn').style.display='inline-block'; setStatus('Backup file not writable — tap Reconnect backup file', true); }
-}
-function scheduleLinkedWrite(){ if(!linkedHandle) return; clearTimeout(linkedTimer); linkedTimer=setTimeout(writeLinked, 1500); }
-async function linkBackupFile(){
-  try{
-    const h = await window.showSaveFilePicker({suggestedName:'postop-live-backup.json', types:[{description:'Post-Op backup', accept:{'application/json':['.json']}}]});
-    linkedHandle = h; await idbPut('fh', h);
-    document.getElementById('reconnectBtn').style.display='none';
-    await writeLinked();
-    setStatus('Linked. Every change is now saved to that file automatically.', true);
-  }catch(e){ if(e && e.name!=='AbortError') setStatus('Could not link a file: '+e.message, true); }
-}
-async function reconnectLinked(){
-  try{
-    const h = await idbGet('fh'); if(!h){ setStatus('No linked file found — tap Auto-save to a file', true); return; }
-    if((await h.requestPermission({mode:'readwrite'}))==='granted'){
-      linkedHandle=h; document.getElementById('reconnectBtn').style.display='none'; await writeLinked();
-      setStatus('Backup file reconnected', true);
-    }
-  }catch(e){ setStatus('Reconnect failed: '+e.message, true); }
-}
-(async function initLinked(){
-  try{
-    if(window.showSaveFilePicker) document.getElementById('linkBtn').style.display='inline-block';
-    if(navigator.canShare && navigator.share) document.getElementById('shareBtn').style.display='inline-block';
-    if(!window.showSaveFilePicker) return;
-    const h = await idbGet('fh'); if(!h) return;
-    if((await h.queryPermission({mode:'readwrite'}))==='granted'){ linkedHandle=h; updateBackupInfo(); }
-    else document.getElementById('reconnectBtn').style.display='inline-block';
-  }catch(e){}
-})();
 if(['file:','content:'].includes(location.protocol)) document.getElementById('fileWarn').style.display='block';
 updateBackupInfo();
-(async function storageDiag(){
-  const el=document.getElementById('storageInfo'); if(!el) return;
-  let days=0, ok='unknown';
-  try{ for(let i=0;i<localStorage.length;i++){ if((localStorage.key(i)||'').startsWith('postop-draft-v2:')) days++; } }catch(e){ days='blocked'; }
-  try{ if(navigator.storage&&navigator.storage.persisted){ ok=(await navigator.storage.persisted())?'yes':'no'; } }catch(e){}
-  el.textContent='Storage check — saved days: '+days+' · kept by browser: '+ok+' · '+location.origin+location.pathname;
-})();
+if(savedDays().length===0) document.getElementById('welcome').style.display='block';
 document.getElementById('importFile').addEventListener('change', (e)=>{
   const file = e.target.files[0];
   if(!file) return;
@@ -1267,16 +1299,8 @@ document.getElementById('importFile').addEventListener('change', (e)=>{
       const data = bundle.data || bundle; // tolerate a raw key/value dump too
       const keys = Object.keys(data);
       if(keys.length === 0){ setStatus('That file has no saved data in it', true); return; }
-      if(!confirm(`Import ${keys.length} saved item(s)? This will overwrite any drafts/lists with the same date or name already on this device.`)) return;
-      const hasContent = raw=>{
-        try{
-          const st = JSON.parse(raw);
-          return !!(st.score || (st.flags||[]).some(f=>(f.v&&f.v!=='None')||f.n) ||
-            ['carry','fifo','qahold','onqahold','oxybaby','callouts','ohs'].some(k=>(st[k]||[]).length) ||
-            (st.obs||[]).some(o=>o.note||o.photo||(o.status&&o.status!=='OK')) ||
-            (st.probes||[]).some(r=>r.reading||r.comment||r.action||r.photo));
-        }catch(e){ return false; }
-      };
+      if(!confirm('Restore this backup? Reports in the file replace the same days on this phone.')) return;
+      const hasContent = stateHasContent;
       keys.forEach(k=>{
         if(!k.startsWith('postop-')) return;
         // never let a blank day in the backup overwrite a day that has real data on this device
@@ -1303,7 +1327,9 @@ document.getElementById('importFile').addEventListener('change', (e)=>{
         lastKnownDate = show;
         try{ localStorage.setItem('postop-lastdate', show); }catch(e){}
         applyState(JSON.parse(raw));
-        setStatus(`Restored ${dates.length} saved day(s). Showing ${show}. Days with data: ${withData.join(', ')||'none'}. Use "Load a different date" to switch.`, true);
+        setStatus(`✔ Restored! Showing ${prettyDate(show)}. Tap 📂 Saved reports to open other days (${withData.length} day${withData.length===1?'':'s'} restored).`, true);
+        document.getElementById('welcome').style.display='none';
+        window.scrollTo({top:0});
       } else {
         setStatus('Restored your dropdown lists, but that backup has no saved report days in it.', true);
       }
